@@ -64,13 +64,13 @@ function fakeCoins(n = 20) {
 
 // ---- Scheduler / interval ----
 
-test("randomPostIntervalMs stays within 210-270 minutes (anti-spam cadence)", () => {
+test("randomPostIntervalMs stays within 75-100 minutes (10 posts/day)", () => {
   for (let i = 0; i < 200; i++) {
     const ms = bot.randomPostIntervalMs();
     const minutes = ms / 60000;
 
     assert.ok(
-      minutes >= 210 && minutes <= 270,
+      minutes >= 75 && minutes <= 100,
       `interval ${minutes} out of range`
     );
   }
@@ -83,8 +83,8 @@ test("canPublish: no history allows immediate publish", () => {
   assert.equal(result.allowed, true);
 });
 
-test("canPublish: daily cap of 4 blocks further posts", () => {
-  const history = Array.from({ length: 4 }, () => ({
+test("canPublish: daily cap of 10 blocks further posts", () => {
+  const history = Array.from({ length: 10 }, () => ({
     published: true, date: "2026-12-16",
     time: new Date(MIDDAY_UTC - 5 * 3600000).toISOString()
   }));
@@ -103,11 +103,11 @@ test("canPublish: just-published blocks immediately", () => {
   assert.equal(result.allowed, false);
 });
 
-test("canPublish: published 271+ min ago always allows (past max interval)", () => {
+test("canPublish: published 101+ min ago always allows (past max interval)", () => {
   const result = bot.canPublish([
     {
       published: true,
-      time: new Date(MIDDAY_UTC - 271 * 60 * 1000).toISOString()
+      time: new Date(MIDDAY_UTC - 101 * 60 * 1000).toISOString()
     }
   ], MIDDAY_UTC);
 
@@ -154,54 +154,21 @@ test("selectOtherType converges to configured weights", () => {
   }
 });
 
-test("REGRESSION: selectOtherType does not starve other types when news always fails (production bug, fixed via cooldown)", () => {
-  // Reproduces the exact real-world failure: every "news"
-  // selection fails and falls back to a rotation of other types,
-  // with `subtype` (the real outcome) diverging from
-  // `attemptedSubtype` (what the scheduler picked) exactly like
-  // the news branch in index.mjs does. Before the cooldown fix,
-  // this produced only "top_movers" forever; it must now produce
-  // real variety.
+test("selectOtherType: only news and poll, ~60/40, poll fallback when news fails", () => {
   let history = [];
   const outcomes = [];
-  const failureRotation = ["market_snapshot", "poll", "ecosystem", "top_movers"];
 
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 100; i++) {
     const picked = bot.selectOtherType(history);
-    let actualSubtype = picked;
-
-    if (picked === "news") {
-      const pastFailures = history.filter(
-        x => x.attemptedSubtype === "news" && x.subtype !== "news"
-      ).length;
-
-      actualSubtype = failureRotation[pastFailures % failureRotation.length];
-    }
-
-    outcomes.push(actualSubtype);
-    history.push({
-      type: "other",
-      subtype: actualSubtype,
-      attemptedSubtype: picked
-    });
+    assert.ok(picked === "news" || picked === "poll", `unexpected subtype ${picked}`);
+    // Simulate news always failing -> falls back to a question.
+    const actualSubtype = picked === "news" ? "poll" : picked;
+    outcomes.push(picked);
+    history.push({ type: "other", subtype: actualSubtype, attemptedSubtype: picked });
   }
 
-  const uniqueTypes = new Set(outcomes);
-
-  assert.ok(
-    uniqueTypes.size >= 5,
-    `expected at least 5 distinct content types over 60 cycles even with news always failing, got ${uniqueTypes.size}: ${[...uniqueTypes]}`
-  );
-
-  // The specific real symptom: must not be 100% (or even a large
-  // majority) top_movers.
-  const topMoversShare =
-    outcomes.filter(s => s === "top_movers").length / outcomes.length;
-
-  assert.ok(
-    topMoversShare < 0.5,
-    `top_movers share too high (${(topMoversShare * 100).toFixed(0)}%) — starvation bug may have regressed`
-  );
+  const newsShare = outcomes.filter(s => s === "news").length / outcomes.length;
+  assert.ok(newsShare > 0.4 && newsShare < 0.8, `news share ${(newsShare*100).toFixed(0)}% off target`);
 });
 
 test("selectAnalysisMedia converges to 50/20/20/10", () => {

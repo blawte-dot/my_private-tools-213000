@@ -19,9 +19,9 @@ const IMAGE_FILE = path.join(ROOT, "bot", "post-image.png");
  * cadence is itself a bot fingerprint; jitter makes the timing
  * look human without changing the intended pacing.
  */
-const MIN_POST_INTERVAL_MS = 210 * 60 * 1000;
-const MAX_POST_INTERVAL_MS = 270 * 60 * 1000;
-const DAILY_POST_CAP = 4;
+const MIN_POST_INTERVAL_MS = 75 * 60 * 1000;
+const MAX_POST_INTERVAL_MS = 100 * 60 * 1000;
+const DAILY_POST_CAP = 10;
 const ACTIVE_START_UTC_HOUR = 7;
 const ACTIVE_END_UTC_HOUR = 21;
 const HISTORY_MAX_RECORDS = 500;
@@ -791,6 +791,29 @@ ${conflict ? `That's a shift worth watching: momentum hasn't fully confirmed the
 📊 Context: EMA20/50 at ${money(ema20)}/${money(ema50)}, RSI(14) ${rsi14.toFixed(1)}, volume ${volumeTrend}.
 
 🧠 Informational only — not financial advice.${tagLine(`#Crypto #Binance ${cashtag}`)}`;
+  }
+
+  if (angle === 6) {
+    // Volume story.
+    return `📊 Volume check on ${cashtag}: activity over the last 5 candles is ${volumeTrend} (${volumeChangePct >= 0 ? "+" : ""}${volumeChangePct.toFixed(0)}% vs the prior stretch).\n\nPrice ${money(price)} (${changeText} 24H), RSI(14) ${rsi14.toFixed(1)}.\n\n${volumeTrend === "rising" ? "Rising volume behind a move usually means more participants agree with it." : volumeTrend === "fading" ? "Fading volume can mean the current move is running out of fuel." : "Steady volume — no rush of new participants either way."}\n\nLevels to watch: ${money(support)} / ${money(resistance)}.${tagLine(`#Crypto #Binance ${cashtag}`)}`;
+  }
+
+  if (angle === 7) {
+    // RSI focus.
+    const zone = rsi14 >= 70 ? "overbought territory" : rsi14 <= 30 ? "oversold territory" : "the neutral zone";
+    return `🌡️ ${cashtag} RSI(14) is at ${rsi14.toFixed(1)} — ${zone}.\n\nPrice: ${money(price)} (${changeText} 24H). Trend structure: ${trend.toLowerCase()}, EMA20 ${money(ema20)}, EMA50 ${money(ema50)}.\n\nRSI alone never decides direction; it just shows how stretched momentum is. Support ${money(support)}, resistance ${money(resistance)}.${tagLine(`#Crypto #Binance ${cashtag} #RSI`)}`;
+  }
+
+  if (angle === 8) {
+    // EMA relationship.
+    const gap = ((ema20 - ema50) / ema50) * 100;
+    return `🧲 EMA watch — ${cashtag}\n\nEMA20 ${money(ema20)} sits ${Math.abs(gap).toFixed(2)}% ${gap >= 0 ? "above" : "below"} EMA50 ${money(ema50)}. Price is ${money(price)} (${changeText} 24H), RSI ${rsi14.toFixed(1)}, volume ${volumeTrend}.\n\nA widening gap means the short-term trend is accelerating; a narrowing one often comes before a change.${cta ? `\n\n${cta}` : ""}${tagLine(`#Crypto #Binance ${cashtag}`)}`;
+  }
+
+  if (angle === 9) {
+    // Position inside the range.
+    const pos = ((price - low100) / (high100 - low100)) * 100;
+    return `📍 Where is ${cashtag} inside its recent range?\n\n100-candle range: ${money(low100)} – ${money(high100)}. At ${money(price)} (${changeText} 24H), price sits at about ${pos.toFixed(0)}% of that range.\n\nTrend ${trend.toLowerCase()}, momentum ${momentum.toLowerCase()}, volume ${volumeTrend}. Near-term levels: ${money(support)} support, ${money(resistance)} resistance.${tagLine(`#Crypto #Binance ${cashtag}`)}`;
   }
 
   // angle 5 — mini case study, narrative framing.
@@ -1598,12 +1621,11 @@ function selectPostType(history) {
  * scoring actually rewards, and market_snapshot/project_study
  * are trimmed slightly to make room.
  */
+// Owner mix (2026-12-16): 50% analysis, the other half is
+// news and community questions only.
 const OTHER_CONTENT_TYPES = [
-  { key: "news", weight: 50 },
-  { key: "education", weight: 20 },
-  { key: "poll", weight: 10 },
-  { key: "market_snapshot", weight: 10 },
-  { key: "top_movers", weight: 10 }
+  { key: "news", weight: 60 },
+  { key: "poll", weight: 40 }
 ];
 
 function selectOtherType(history) {
@@ -1664,27 +1686,37 @@ function selectOtherType(history) {
  * which is exactly the kind of engagement CreatorPad's 2026
  * scoring update rewards over raw post volume.
  */
-function pollPost(coins) {
+function pollPost(coins, seed = 0) {
   const btc = coins.find(c => c.asset === "BTC");
+  const eth = coins.find(c => c.asset === "ETH");
+  const top = [...coins].sort((a, b) => Math.abs(b.change) - Math.abs(a.change))[0];
 
   const questions = [
     `Do you think $BTC holds ${btc ? money(btc.price) : "current levels"} through the next few sessions, or do we see a deeper pullback first?`,
-    "Which matters more to you right now: price action, or on-chain/volume signals?",
+    "Which matters more to you right now: price action, or volume signals?",
     "Spot or futures — which are you paying more attention to this week?",
     "Are you currently more focused on majors (BTC/ETH) or altcoins?",
-    "What's one level, on any coin, you're personally watching closely right now?"
+    "What's one level, on any coin, you're personally watching closely right now?",
+    `If $ETH could only do one thing this week — break resistance or retest support — which would you rather see?`,
+    top ? `$${top.asset} is moving ${top.change >= 0 ? "+" : ""}${top.change.toFixed(1)}% today. Momentum or trap — what's your read?` : "Which coin surprised you most this week?",
+    "Do you check charts on the 4H, daily, or weekly timeframe first?",
+    "What do you look at first in the morning: BTC dominance, total market cap, or your own watchlist?",
+    "Is a quiet, sideways market boring to you, or the best time to plan?",
+    "Which indicator do you trust most: RSI, moving averages, or volume?",
+    "One word for your market mood today — go."
   ];
 
-  const question =
-    questions[
-      Math.floor(Math.random() * questions.length)
-    ];
+  const closers = [
+    "🧠 Not financial advice — just curious where the community's head is at.",
+    "👇 Drop your take below.",
+    "💬 Every view welcome — bulls, bears, and the undecided.",
+    "🧠 No right answers, just honest ones."
+  ];
 
-  return `🗣️ ${question}
+  const question = questions[seed % questions.length];
+  const closer = closers[seed % closers.length];
 
-🧠 Not financial advice — just curious where the community's head is at.
-
-#Crypto #Binance #CryptoCommunity`;
+  return `🗣️ ${question}\n\n${closer}\n\n#Crypto #Binance #CryptoCommunity`;
 }
 
 /*
@@ -2225,14 +2257,14 @@ async function main() {
       media = "chart_only";
       hashtags = "some";
     } else {
-      angle = pastAnalysisCount % 6;
+      angle = pastAnalysisCount % 10;
 
       const hashtagUse = selectHashtagUse(history);
       hashtags = hashtagUse;
       const includeHashtags = hashtagUse === "some";
 
       const cta =
-        angle === 3 || angle === 5
+        angle === 3 || angle === 5 || angle === 8
           ? pickCta(history)
           : null;
 
@@ -2347,7 +2379,7 @@ async function main() {
        * of the second opinion — never loop, never pay for a third
        * Gemini call over one post.
        */
-      const altAngle = (angle + 1 + Math.floor(Math.random() * 5)) % 6;
+      const altAngle = (angle + 1 + Math.floor(Math.random() * 9)) % 10;
 
       angle = altAngle;
 
@@ -2550,12 +2582,7 @@ Source: ${sourceDomain}
          * instead, and always record the real outcome (not
          * "news") so the scheduler sees what actually happened.
          */
-        const failureRotation = [
-          "market_snapshot",
-          "poll",
-          "top_movers",
-          "education"
-        ];
+        const failureRotation = ["poll"];
 
         const pastNewsFailures = history.filter(
           x => x && x.attemptedSubtype === "news" && x.subtype !== "news"
@@ -2568,7 +2595,7 @@ Source: ${sourceDomain}
           text = marketUpdatePost(coins);
           image = createMarketSnapshotImage(coins);
         } else if (subtype === "poll") {
-          text = pollPost(coins);
+          text = pollPost(coins, history.length);
           image = createMarketSnapshotImage(coins);
         } else if (subtype === "education") {
           const topics = ["candlesticks", "breakout", "rsi"];
@@ -2696,7 +2723,7 @@ Source: ${sourceDomain}
 
       image = createAnalysisChart(coin.symbol);
     } else if (subtype === "poll") {
-      text = pollPost(coins);
+      text = pollPost(coins, history.length);
       image = createMarketSnapshotImage(coins);
     } else {
       text = ecosystemPost();
