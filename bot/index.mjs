@@ -13,14 +13,17 @@ const HEALTH_FILE = path.join(ROOT, "data", "health.json");
 const IMAGE_FILE = path.join(ROOT, "bot", "post-image.png");
 
 /*
- * Randomized 39-45 min window (spec: "39-45 minute schedule" as
+ * Binance Square anti-spam cadence (2026-12-16): max 4 posts/day, 3.5-4.5h apart, 07:00-21:00 UTC only. The old 30-45 min cadence (~30 similar posts/day) is the high-frequency pattern Binance treats as spam. Randomized window (spec: "39-45 minute schedule" as
  * an editorial/operational cadence, not a claimed growth
  * formula) instead of a fixed interval. A perfectly constant
  * cadence is itself a bot fingerprint; jitter makes the timing
  * look human without changing the intended pacing.
  */
-const MIN_POST_INTERVAL_MS = 30 * 60 * 1000;
-const MAX_POST_INTERVAL_MS = 45 * 60 * 1000;
+const MIN_POST_INTERVAL_MS = 210 * 60 * 1000;
+const MAX_POST_INTERVAL_MS = 270 * 60 * 1000;
+const DAILY_POST_CAP = 4;
+const ACTIVE_START_UTC_HOUR = 7;
+const ACTIVE_END_UTC_HOUR = 21;
 const HISTORY_MAX_RECORDS = 500;
 
 function randomPostIntervalMs() {
@@ -298,7 +301,19 @@ function getLastPublished(history) {
  * The bot no longer depends on fixed time slots.
  * If GitHub runs late, the next available run can publish.
  */
-function canPublish(history) {
+function canPublish(history, now = Date.now()) {
+  const hourUtc = new Date(now).getUTCHours();
+  if (hourUtc < ACTIVE_START_UTC_HOUR || hourUtc >= ACTIVE_END_UTC_HOUR) {
+    return { allowed: false, remaining: 3600000, reason: "outside active hours" };
+  }
+  const today = new Date(now).toISOString().slice(0, 10);
+  const publishedToday = history.filter(
+    x => x && x.published === true && x.date === today
+  ).length;
+  if (publishedToday >= DAILY_POST_CAP) {
+    return { allowed: false, remaining: 3600000, reason: "daily cap reached" };
+  }
+
   const last = getLastPublished(history);
 
   if (!last) {
@@ -317,8 +332,13 @@ function canPublish(history) {
     };
   }
 
-  const elapsed = Date.now() - lastTime;
-  const threshold = randomPostIntervalMs();
+  const elapsed = now - lastTime;
+  // Deterministic jitter: re-rolling a random threshold on every
+  // poll collapsed the real gap to the minimum interval.
+  const jitter = ((lastTime / 60000) % 97) / 97;
+  const threshold =
+    MIN_POST_INTERVAL_MS +
+    jitter * (MAX_POST_INTERVAL_MS - MIN_POST_INTERVAL_MS);
 
   if (elapsed >= threshold) {
     return {
@@ -356,7 +376,8 @@ async function getSpotCoins() {
       tradingSymbols.has(t.symbol) &&
       t.symbol.endsWith("USDT") &&
       !/(UP|DOWN|BULL|BEAR)USDT$/.test(t.symbol) &&
-      Number(t.quoteVolume) >= 5_000_000
+      Number(t.quoteVolume) >= 20_000_000 &&
+      !/^(USDC|FDUSD|TUSD|DAI|USDP|BUSD|EUR|AEUR|USD1|XUSD)$/.test(t.symbol.replace("USDT", ""))
     )
     .map(t => ({
       symbol: t.symbol,
@@ -412,7 +433,7 @@ function chooseCoin(coins, history) {
     x => x && x.type === "analysis"
   ).length;
 
-  if (pastAnalysisCountForTrending % 5 === 0) {
+  if (pastAnalysisCountForTrending % 4 === 3) {
     const trendingPick = coins.find(
       c =>
         TRENDING_COINS.includes(c.asset) &&
@@ -497,7 +518,7 @@ function chooseCoin(coins, history) {
   const tierCycle = [
     "majors",
     "large",
-    "mid",
+    "majors",
     "large"
   ];
 
@@ -517,11 +538,11 @@ function chooseCoin(coins, history) {
   const candidates = [...scoringPool].sort(
     (a, b) => {
       const momentumA =
-        Math.max(a.change, 0) *
+        Math.abs(a.change) *
         Math.log10(Math.max(a.volume, 1));
 
       const momentumB =
-        Math.max(b.change, 0) *
+        Math.abs(b.change) *
         Math.log10(Math.max(b.volume, 1));
 
       const scoreA =
@@ -1098,7 +1119,7 @@ async function getNews(history) {
   for (const query of queries) {
     try {
       const url =
-        `${GDELT}?query=${encodeURIComponent(query)}&mode=artlist&format=json&maxrecords=10&timespan=6h&sort=datedesc`;
+        `${GDELT}?query=${encodeURIComponent(query)}&mode=artlist&format=json&maxrecords=10&timespan=12h&sort=datedesc`;
 
       const data = await getJson(url);
 
@@ -1144,8 +1165,15 @@ async function getNews(history) {
       `${article.title || ""} ${article.url || ""}`
         .toLowerCase();
 
+    let domain = "";
+    try { domain = new URL(article.url).hostname.replace(/^www\./, ""); } catch {}
+    const trusted = [
+      "coindesk.com", "cointelegraph.com", "decrypt.co",
+      "theblock.co", "bloomberg.com", "reuters.com",
+      "cnbc.com", "forbes.com", "binance.com"
+    ];
     return (
-      article.socialimage &&
+      trusted.some(d => domain === d || domain.endsWith("." + d)) &&
       !blocked.some(word => text.includes(word))
     );
   });
@@ -1570,14 +1598,11 @@ function selectPostType(history) {
  * are trimmed slightly to make room.
  */
 const OTHER_CONTENT_TYPES = [
-  { key: "education", weight: 18 },
-  { key: "news", weight: 40 },
-  { key: "poll", weight: 7 },
-  { key: "market_snapshot", weight: 9 },
-  { key: "top_movers", weight: 7 },
-  { key: "bull_bear", weight: 7 },
-  { key: "project_study", weight: 7 },
-  { key: "ecosystem", weight: 5 }
+  { key: "news", weight: 50 },
+  { key: "education", weight: 20 },
+  { key: "poll", weight: 10 },
+  { key: "market_snapshot", weight: 10 },
+  { key: "top_movers", weight: 10 }
 ];
 
 function selectOtherType(history) {
@@ -2123,7 +2148,7 @@ async function main() {
   }
 
   console.log(
-    "✅ 25-minute interval reached. Preparing a new post..."
+    "✅ Posting window reached. Preparing a new post..."
   );
 
   const coins = await getSpotCoins();
@@ -2467,6 +2492,9 @@ async function main() {
             ? creativeContext
             : "🧭 Why it matters: news like this can shift short-term sentiment even before it changes anything fundamental — the market's reaction often matters more than the event itself.";
 
+        let sourceDomain = "news source";
+        try { sourceDomain = new URL(article.url).hostname.replace(/^www\./, ""); } catch {}
+
         text = `${article.title}
 
 ${assetLine}
@@ -2475,7 +2503,9 @@ ${contextLine}
 
 ${ending}
 
-#CryptoNews #Binance #CryptoMarket`;
+Source: ${sourceDomain}
+
+#CryptoNews${mentionedCoin ? ` $${mentionedCoin.asset}` : " #CryptoMarket"}`;
 
         /*
          * 1-3 real images: the article's own image (if usable),
@@ -2484,10 +2514,9 @@ ${ending}
          * for extra context on top stories. Never more than what
          * is genuinely available — no placeholder padding.
          */
+        // Own chart/card images only: republishing the article
+        // photo is a copyright risk under Square's IP rules.
         const newsImages = [];
-
-        const articleImg = await createNewsImage(article);
-        if (articleImg) newsImages.push(articleImg);
 
         if (mentionedCoin) {
           const coinImg = createCoinCardImage(
@@ -2502,7 +2531,7 @@ ${ending}
           if (snapshotImg) newsImages.push(snapshotImg);
         }
 
-        image = newsImages.slice(0, 3);
+        image = newsImages.slice(0, 2);
       } else {
         newsFailureReason = news.diagnostics
           ? JSON.stringify(news.diagnostics)
@@ -2523,8 +2552,8 @@ ${ending}
         const failureRotation = [
           "market_snapshot",
           "poll",
-          "ecosystem",
-          "top_movers"
+          "top_movers",
+          "education"
         ];
 
         const pastNewsFailures = history.filter(
@@ -2540,9 +2569,11 @@ ${ending}
         } else if (subtype === "poll") {
           text = pollPost(coins);
           image = null;
-        } else if (subtype === "ecosystem") {
-          text = ecosystemPost();
-          image = null;
+        } else if (subtype === "education") {
+          const topics = ["candlesticks", "breakout", "rsi"];
+          const topic = topics[pastNewsFailures % topics.length];
+          text = educationPost(topic);
+          image = createEducationImage(topic);
         } else {
           text = topMoversPost(coins);
           image = createMoversImage(coins);

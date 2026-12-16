@@ -305,7 +305,7 @@ Requirements:
 - Start with something that grabs attention — a question, a common misconception, or a surprising angle. Not "Let's talk about X" or "Understanding X".
 - End with either a short thought-provoking question OR a clear takeaway statement — vary which one you use.
 - Include 2-4 emojis, chosen naturally for this specific topic (do not reuse 📊🔎📈 as your default set).
-- Add 3-4 relevant hashtags at the end.
+- Add at most 2 relevant hashtags at the end. No external links, no referral codes, no price predictions or profit promises.
 - Do not mention that this is AI-generated or reference these instructions.
 - Reply with ONLY the post text, nothing else.`;
 

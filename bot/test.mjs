@@ -64,38 +64,52 @@ function fakeCoins(n = 20) {
 
 // ---- Scheduler / interval ----
 
-test("randomPostIntervalMs stays within 30-45 minutes", () => {
+test("randomPostIntervalMs stays within 210-270 minutes (anti-spam cadence)", () => {
   for (let i = 0; i < 200; i++) {
     const ms = bot.randomPostIntervalMs();
     const minutes = ms / 60000;
 
     assert.ok(
-      minutes >= 30 && minutes <= 45,
+      minutes >= 210 && minutes <= 270,
       `interval ${minutes} out of range`
     );
   }
 });
 
+const MIDDAY_UTC = Date.UTC(2026, 11, 16, 12, 0, 0);
+
 test("canPublish: no history allows immediate publish", () => {
-  const result = bot.canPublish([]);
+  const result = bot.canPublish([], MIDDAY_UTC);
   assert.equal(result.allowed, true);
+});
+
+test("canPublish: daily cap of 4 blocks further posts", () => {
+  const history = Array.from({ length: 4 }, () => ({
+    published: true, date: "2026-12-16",
+    time: new Date(MIDDAY_UTC - 5 * 3600000).toISOString()
+  }));
+  assert.equal(bot.canPublish(history, MIDDAY_UTC).allowed, false);
+});
+
+test("canPublish: outside active hours blocks", () => {
+  assert.equal(bot.canPublish([], Date.UTC(2026, 11, 16, 3, 0, 0)).allowed, false);
 });
 
 test("canPublish: just-published blocks immediately", () => {
   const result = bot.canPublish([
-    { published: true, time: new Date().toISOString() }
-  ]);
+    { published: true, time: new Date(MIDDAY_UTC).toISOString() }
+  ], MIDDAY_UTC);
 
   assert.equal(result.allowed, false);
 });
 
-test("canPublish: published 46+ min ago always allows (past max interval)", () => {
+test("canPublish: published 271+ min ago always allows (past max interval)", () => {
   const result = bot.canPublish([
     {
       published: true,
-      time: new Date(Date.now() - 46 * 60 * 1000).toISOString()
+      time: new Date(MIDDAY_UTC - 271 * 60 * 1000).toISOString()
     }
-  ]);
+  ], MIDDAY_UTC);
 
   assert.equal(result.allowed, true);
 });
@@ -462,7 +476,7 @@ test("gemini.writeCreativeNewsContext returns null when GEMINI_API_KEY is unset"
   }
 });
 
-test("chooseCoin picks a trending coin every 5th analysis pick when eligible", () => {
+test("chooseCoin picks a trending coin every 4th analysis pick when eligible", () => {
   const coins = fakeCoins(15);
   coins.push({
     symbol: "PEPEUSDT",
@@ -472,9 +486,9 @@ test("chooseCoin picks a trending coin every 5th analysis pick when eligible", (
     volume: 20_000_000
   });
 
-  // History with exactly 5 past analysis posts (5 % 5 === 0
-  // triggers the trending override on the 6th pick).
-  const history = Array.from({ length: 5 }, (_, i) => ({
+  // History with exactly 3 past analysis posts (3 % 4 === 3
+  // triggers the trending override on the 4th pick).
+  const history = Array.from({ length: 3 }, (_, i) => ({
     date: "2026-09-01",
     type: "analysis",
     asset: "COIN" + i,
