@@ -223,713 +223,117 @@ function coinBadgeSvg(asset, iconDataUri, cx, cy, r) {
 }
 
 function createAnalysisSvg(symbol, candles, iconDataUri, orderBook, paletteIndex) {
-  const PALETTES = [
-    { sma20: "#F0B90B", ema20: "#8B5CF6", ema50: "#3B82F6", bg: "#0B0E11" },
-    { sma20: "#14B8A6", ema20: "#F97316", ema50: "#EC4899", bg: "#0B0E11" },
-    { sma20: "#E5E7EB", ema20: "#22D3EE", ema50: "#D946EF", bg: "#0B0E11" },
-    { sma20: "#FACC15", ema20: "#10B981", ema50: "#F43F5E", bg: "#0F1115" },
-    { sma20: "#38BDF8", ema20: "#A3E635", ema50: "#FB7185", bg: "#0D0F1A" },
-    { sma20: "#F472B6", ema20: "#818CF8", ema50: "#34D399", bg: "#0B0E11" }
+  // Original editorial card design (2026-12-16): no app-screenshot
+  // mimicry, no Buy/Sell buttons, no fake tabs or watermark.
+  const THEMES = [
+    { bg1: "#0B1220", bg2: "#13233F", accent: "#F0B90B", ema20: "#38BDF8", ema50: "#A78BFA" },
+    { bg1: "#101014", bg2: "#241A2E", accent: "#F472B6", ema20: "#22D3EE", ema50: "#FACC15" },
+    { bg1: "#071A17", bg2: "#0E2E2A", accent: "#2DD4BF", ema20: "#F0B90B", ema50: "#F472B6" },
+    { bg1: "#170F0A", bg2: "#2E1D10", accent: "#FB923C", ema20: "#A3E635", ema50: "#38BDF8" },
+    { bg1: "#0D1026", bg2: "#1C2150", accent: "#818CF8", ema20: "#F0B90B", ema50: "#34D399" },
+    { bg1: "#160B14", bg2: "#2B1230", accent: "#E879F9", ema20: "#2DD4BF", ema50: "#FB923C" }
   ];
-
-  const palette =
-    PALETTES[(paletteIndex || 0) % PALETTES.length];
-
+  const theme = THEMES[(paletteIndex || 0) % THEMES.length];
+  const W = 1400, H = 1050;
+  const asset = symbol.replace(/USDT$/, "");
+  const view = candles.slice(-56);
   const closes = candles.map(c => c.close);
+  const ema20All = ema(closes, 20), ema50All = ema(closes, 50);
+  const offset = candles.length - view.length;
+  const last = view[view.length - 1];
+  const day = candles.slice(-6);
+  const high24 = Math.max(...day.map(c => c.high));
+  const low24 = Math.min(...day.map(c => c.low));
+  const change24 = ((last.close - day[0].open) / day[0].open) * 100;
+  const up = change24 >= 0;
+  const changeColor = up ? "#16C784" : "#EA3943";
 
-  const sma20 = sma(closes, 20);
-  const ema20 = ema(closes, 20);
-  const ema50 = ema(closes, 50);
-
-  const highs = candles.map(c => c.high);
-  const lows = candles.map(c => c.low);
-
-  const highest = Math.max(...highs);
-  const lowest = Math.min(...lows);
-
-  const highestIndex = highs.indexOf(highest);
-  const lowestIndex = lows.indexOf(lowest);
-
-  const priceRange = highest - lowest;
-
-  const padding = priceRange * 0.08;
-
-  const maxPrice = highest + padding;
-  const minPrice = Math.max(0, lowest - padding);
-
-  /*
-   * Chart area. Shifted down to make room for an
-   * app-style header/stats panel above it.
-   */
-  const left = 80;
-  const right = 1230;
-  const top = 350;
-  const bottom = 760;
-
-  const chartWidth = right - left;
-  const chartHeight = bottom - top;
-
-  function x(i) {
-    return (
-      left +
-      (i / (candles.length - 1)) *
-        chartWidth
-    );
+  // RSI(14)
+  let gains = 0, losses = 0;
+  for (let i = closes.length - 14; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1];
+    if (d > 0) gains += d; else losses -= d;
   }
+  const rsi = losses === 0 ? 100 : 100 - 100 / (1 + gains / losses);
 
-  function y(price) {
-    return (
-      bottom -
-      ((price - minPrice) /
-        (maxPrice - minPrice)) *
-        chartHeight
-    );
-  }
-
-  /*
-   * Candlestick width.
-   */
-  const candleWidth =
-    Math.max(
-      4,
-      (chartWidth / candles.length) * 0.62
-    );
-
-  let candlesSvg = "";
-
-  candles.forEach((candle, i) => {
-    const cx = x(i);
-
-    const openY = y(candle.open);
-    const closeY = y(candle.close);
-    const highY = y(candle.high);
-    const lowY = y(candle.low);
-
-    const bullish =
-      candle.close >= candle.open;
-
-    const bodyTop = Math.min(
-      openY,
-      closeY
-    );
-
-    const bodyHeight = Math.max(
-      2,
-      Math.abs(closeY - openY)
-    );
-
-    const color = bullish
-      ? "#0ECB81"
-      : "#F6465D";
-
-    candlesSvg += `
-      <line
-        x1="${cx}"
-        y1="${highY}"
-        x2="${cx}"
-        y2="${lowY}"
-        stroke="${color}"
-        stroke-width="2"
-      />
-
-      <rect
-        x="${cx - candleWidth / 2}"
-        y="${bodyTop}"
-        width="${candleWidth}"
-        height="${bodyHeight}"
-        fill="${color}"
-        rx="1"
-      />
-    `;
-  });
-
-  /*
-   * Moving-average lines.
-   */
-  const smaPoints = sma20
-    .map((v, i) =>
-      v === null
-        ? null
-        : {
-            x: x(i),
-            y: y(v)
-          }
-    );
-
-  const ema20Points = ema20
-    .map((v, i) =>
-      v === null
-        ? null
-        : {
-            x: x(i),
-            y: y(v)
-          }
-    );
-
-  const ema50Points = ema50
-    .map((v, i) =>
-      v === null
-        ? null
-        : {
-            x: x(i),
-            y: y(v)
-          }
-    );
-
-  /*
-   * Support / resistance.
-   */
   const recent = candles.slice(-20);
+  const support = Math.min(...recent.map(c => c.low));
+  const resistance = Math.max(...recent.map(c => c.high));
 
-  const support = Math.min(
-    ...recent.map(c => c.low)
-  );
+  const left = 70, right = 1210, top = 330, bottom = 800;
+  const highs = view.map(c => c.high), lows = view.map(c => c.low);
+  const maxPrice = Math.max(...highs) * 1.01;
+  const minPrice = Math.min(...lows) * 0.99;
+  const x = i => left + (i / (view.length - 1)) * (right - left);
+  const y = p => bottom - ((p - minPrice) / (maxPrice - minPrice)) * (bottom - top);
+  const cw = Math.max(7, ((right - left) / view.length) * 0.6);
 
-  const resistance = Math.max(
-    ...recent.map(c => c.high)
-  );
-
-  const supportY = y(support);
-  const resistanceY = y(resistance);
-
-  /*
-   * Volume.
-   */
-  const volumeTop = 780;
-  const volumeBottom = 860;
-
-  const maxVolume = Math.max(
-    ...candles.map(c => c.volume)
-  );
-
-  let volumeSvg = "";
-
-  candles.forEach((candle, i) => {
-    const cx = x(i);
-
-    const height =
-      (candle.volume / maxVolume) *
-      (volumeBottom - volumeTop);
-
-    const bullish =
-      candle.close >= candle.open;
-
-    const color = bullish
-      ? "#0ECB81"
-      : "#F6465D";
-
-    volumeSvg += `
-      <rect
-        x="${cx - candleWidth / 2}"
-        y="${volumeBottom - height}"
-        width="${candleWidth}"
-        height="${height}"
-        fill="${color}"
-        opacity="0.45"
-      />
-    `;
-  });
-
-  /*
-   * Horizontal price grid.
-   */
-  let gridSvg = "";
-
-  for (let i = 0; i <= 5; i++) {
-    const price =
-      maxPrice -
-      ((maxPrice - minPrice) * i) / 5;
-
+  let grid = "", candlesSvg = "", volumeSvg = "";
+  for (let i = 0; i <= 4; i++) {
+    const price = maxPrice - ((maxPrice - minPrice) * i) / 4;
     const yy = y(price);
-
-    gridSvg += `
-      <line
-        x1="${left}"
-        y1="${yy}"
-        x2="${right}"
-        y2="${yy}"
-        stroke="#2B3139"
-        stroke-width="1"
-      />
-
-      <text
-        x="${right + 10}"
-        y="${yy + 5}"
-        fill="#848E9C"
-        font-size="15"
-        font-family="Arial"
-      >
-        ${escapeXml(formatPrice(price))}
-      </text>
-    `;
+    grid += `<line x1="${left}" y1="${yy}" x2="${right}" y2="${yy}" stroke="#FFFFFF" stroke-opacity="0.07"/>
+      <text x="${right + 18}" y="${yy + 6}" fill="#9AA4B2" font-size="21" font-family="Arial">${escapeXml(formatPrice(price))}</text>`;
   }
-
-  /*
-   * Peak / trough callouts, like the native app labels
-   * the visible high and low on the price axis.
-   */
-  const peakLabelY = Math.max(top + 16, y(highest) - 12);
-  const troughLabelY = Math.min(bottom - 6, y(lowest) + 20);
-
-  const calloutSvg = `
-    <text
-      x="${x(highestIndex)}"
-      y="${peakLabelY}"
-      text-anchor="middle"
-      fill="#F0F0F0"
-      font-size="16"
-      font-family="Arial"
-      font-weight="bold"
-    >
-      ${escapeXml(formatPrice(highest))}
-    </text>
-    <text
-      x="${x(lowestIndex)}"
-      y="${troughLabelY}"
-      text-anchor="middle"
-      fill="#F0F0F0"
-      font-size="16"
-      font-family="Arial"
-      font-weight="bold"
-    >
-      ${escapeXml(formatPrice(lowest))}
-    </text>
-  `;
-
-  /*
-   * Time labels.
-   */
-  let timeSvg = "";
-
-  const indexes = [
-    0,
-    20,
-    40,
-    60,
-    80,
-    99
-  ];
-
-  indexes.forEach(i => {
-    const date = new Date(
-      candles[i].time
-    );
-
-    const label =
-      `${String(date.getUTCDate()).padStart(2, "0")}/` +
-      `${String(date.getUTCMonth() + 1).padStart(2, "0")} ` +
-      `${String(date.getUTCHours()).padStart(2, "0")}:00`;
-
-    timeSvg += `
-      <text
-        x="${x(i)}"
-        y="880"
-        text-anchor="middle"
-        fill="#848E9C"
-        font-size="16"
-        font-family="Arial"
-      >
-        ${label}
-      </text>
-    `;
+  const maxVol = Math.max(...view.map(c => c.volume));
+  view.forEach((c, i) => {
+    const cx = x(i), bullish = c.close >= c.open;
+    const color = bullish ? "#16C784" : "#EA3943";
+    const bodyTop = Math.min(y(c.open), y(c.close));
+    const bodyH = Math.max(3, Math.abs(y(c.close) - y(c.open)));
+    candlesSvg += `<line x1="${cx}" y1="${y(c.high)}" x2="${cx}" y2="${y(c.low)}" stroke="${color}" stroke-width="2.5"/>
+      <rect x="${cx - cw / 2}" y="${bodyTop}" width="${cw}" height="${bodyH}" rx="2" fill="${color}"/>`;
+    const vh = (c.volume / maxVol) * 70;
+    volumeSvg += `<rect x="${cx - cw / 2}" y="${895 - vh}" width="${cw}" height="${vh}" rx="2" fill="${color}" opacity="0.5"/>`;
   });
+  const emaPath = arr => linePath(arr.slice(offset).map((v, i) => v === null ? null : { x: x(i), y: y(v) }));
 
-  const last = candles.at(-1);
+  const chip = (cx, label, value, color = "#FFFFFF") => `
+    <rect x="${cx}" y="205" width="300" height="86" rx="18" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="${cx + 26}" y="240" fill="#9AA4B2" font-size="20" font-family="Arial">${label}</text>
+    <text x="${cx + 26}" y="275" fill="${color}" font-size="30" font-weight="bold" font-family="Arial">${value}</text>`;
 
-  /*
-   * "24H" stats computed from the last 6 candles of this
-   * same 4H series (6 x 4h = 24h) — real values from the
-   * data already fetched, not a separate API call.
-   */
-  const last24h = candles.slice(-6);
-  const openStart24h = last24h[0].open;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  <defs>
+    <clipPath id="plot"><rect x="60" y="320" width="1170" height="490"/></clipPath>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="${theme.bg2}"/><stop offset="1" stop-color="${theme.bg1}"/>
+    </linearGradient>
+  </defs>
+  <rect width="${W}" height="${H}" fill="url(#bg)"/>
+  <circle cx="1260" cy="60" r="300" fill="${theme.accent}" opacity="0.10"/>
+  <circle cx="80" cy="1010" r="260" fill="${theme.accent}" opacity="0.07"/>
+  <rect x="40" y="36" width="${W - 80}" height="${H - 72}" rx="36" fill="#000000" fill-opacity="0.22" stroke="#FFFFFF" stroke-opacity="0.10"/>
 
-  const high24h = Math.max(...last24h.map(c => c.high));
-  const low24h = Math.min(...last24h.map(c => c.low));
-  const volAsset24h = last24h.reduce((sum, c) => sum + c.volume, 0);
-  const volUsdt24h = last24h.reduce(
-    (sum, c) => sum + c.volume * c.close,
-    0
-  );
+  ${coinBadgeSvg(asset, iconDataUri, 128, 118, 46)}
+  <text x="196" y="112" fill="#FFFFFF" font-size="54" font-weight="bold" font-family="Arial">${escapeXml(asset)}<tspan fill="#9AA4B2" font-size="34"> / USDT</tspan></text>
+  <text x="198" y="156" fill="#9AA4B2" font-size="24" font-family="Arial">4H technical analysis</text>
+  <text x="${W - 80}" y="112" text-anchor="end" fill="#FFFFFF" font-size="58" font-weight="bold" font-family="Arial">${escapeXml(formatPrice(last.close))}</text>
+  <rect x="${W - 300}" y="130" width="220" height="44" rx="22" fill="${changeColor}" fill-opacity="0.18"/>
+  <text x="${W - 190}" y="161" text-anchor="middle" fill="${changeColor}" font-size="26" font-weight="bold" font-family="Arial">${up ? "▲" : "▼"} ${Math.abs(change24).toFixed(2)}% 24H</text>
 
-  const change =
-    ((last.close - openStart24h) / openStart24h) * 100;
+  ${chip(70, "24H HIGH", escapeXml(formatPrice(high24)))}
+  ${chip(395, "24H LOW", escapeXml(formatPrice(low24)))}
+  ${chip(720, "RSI (14)", rsi.toFixed(0), rsi >= 70 ? "#EA3943" : rsi <= 30 ? "#16C784" : "#FFFFFF")}
+  ${chip(1045, "TREND", last.close >= (ema50All[ema50All.length - 1] || last.close) ? "Above EMA50" : "Below EMA50", theme.accent)}
 
-  const changeText =
-    `${change >= 0 ? "+" : ""}${change.toFixed(2)}%`;
-
-  const changeColor =
-    change >= 0
-      ? "#0ECB81"
-      : "#F6465D";
-
-  const tagLabel = change >= 0 ? "Gainer" : "Loser";
-
-  const titleSymbol =
-    symbol.replace("USDT", "");
-
-  const currentPriceY = y(last.close);
-
-  /*
-   * Decorative rows below the chart, matching the native app's
-   * layout: an indicator-tab row and a period-performance row.
-   * These are inert labels only (no functionality implied) —
-   * the period row intentionally shows "--" for every column
-   * since we don't compute historical period returns, exactly
-   * like the app itself shows "--" for thinly-traded assets
-   * rather than a fabricated number.
-   */
-  const indicatorTabsSvg = [
-    "MA", "EMA", "BOLL", "SAR", "AVL", "SUPER", "VOL", "MACD"
-  ]
-    .map((label, i) => `
-      <text x="${70 + i * 78}" y="965" fill="#848E9C" font-size="15" font-family="Arial">${label}</text>
-    `)
-    .join("");
-
-  const periodLabelsSvg = [
-    "Today", "7 Days", "30 Days", "90 Days", "180 Days", "1 Year"
-  ]
-    .map((label, i) => `
-      <text x="${70 + i * 105}" y="1015" fill="#848E9C" font-size="14" font-family="Arial">${label}</text>
-      <text x="${70 + i * 105}" y="1040" fill="#5E6673" font-size="14" font-family="Arial">--</text>
-    `)
-    .join("");
-
-  /*
-   * Order book: real public depth data (bids/asks) for this
-   * symbol when available, from the same public endpoint the
-   * app itself reads — otherwise this whole block is simply
-   * omitted rather than showing placeholder numbers.
-   */
-  let orderBookSvg = "";
-
-  const hasOrderBook = Boolean(
-    orderBook &&
-      orderBook.bids.length &&
-      orderBook.asks.length
-  );
-
-  if (hasOrderBook) {
-    const bidTotal = orderBook.bids.reduce((s, b) => s + b.qty, 0);
-    const askTotal = orderBook.asks.reduce((s, a) => s + a.qty, 0);
-    const total = bidTotal + askTotal || 1;
-
-    const bidPct = (bidTotal / total) * 100;
-    const askPct = 100 - bidPct;
-
-    const barY = 1130;
-    const barWidth = 1230;
-    const bidBarWidth = (bidPct / 100) * barWidth;
-
-    const rows = Math.min(
-      5,
-      orderBook.bids.length,
-      orderBook.asks.length
-    );
-
-    let rowsSvg = "";
-
-    for (let i = 0; i < rows; i++) {
-      const bid = orderBook.bids[i];
-      const ask = orderBook.asks[i];
-      const rowY = 1195 + i * 26;
-
-      rowsSvg += `
-        <text x="70" y="${rowY}" fill="#848E9C" font-size="14" font-family="Arial">${escapeXml(bid.qty.toFixed(2))}</text>
-        <text x="450" y="${rowY}" text-anchor="end" fill="#0ECB81" font-size="15" font-family="Arial" font-weight="bold">${escapeXml(formatPrice(bid.price))}</text>
-        <text x="530" y="${rowY}" fill="#F6465D" font-size="15" font-family="Arial" font-weight="bold">${escapeXml(formatPrice(ask.price))}</text>
-        <text x="1300" y="${rowY}" text-anchor="end" fill="#848E9C" font-size="14" font-family="Arial">${escapeXml(ask.qty.toFixed(2))}</text>
-      `;
-    }
-
-    orderBookSvg = `
-      <line x1="0" y1="1060" x2="${WIDTH}" y2="1060" stroke="#1E2329" stroke-width="1" />
-
-      <text x="70" y="1092" fill="#F0F0F0" font-size="18" font-family="Arial" font-weight="bold">Order Book</text>
-      <text x="220" y="1092" fill="#848E9C" font-size="16" font-family="Arial">Depth</text>
-      <text x="290" y="1092" fill="#848E9C" font-size="16" font-family="Arial">Trades</text>
-
-      <text x="70" y="${barY - 12}" fill="#0ECB81" font-size="14" font-family="Arial">${bidPct.toFixed(1)}%</text>
-      <text x="1300" y="${barY - 12}" text-anchor="end" fill="#F6465D" font-size="14" font-family="Arial">${askPct.toFixed(1)}%</text>
-      <rect x="70" y="${barY}" width="${barWidth}" height="8" rx="4" fill="#F6465D" />
-      <rect x="70" y="${barY}" width="${bidBarWidth}" height="8" rx="4" fill="#0ECB81" />
-
-      <text x="70" y="1170" fill="#848E9C" font-size="14" font-family="Arial">Bid</text>
-      <text x="530" y="1170" fill="#848E9C" font-size="14" font-family="Arial">Ask</text>
-
-      ${rowsSvg}
-
-      <rect x="70" y="1329" width="590" height="52" rx="8" fill="#0ECB81" />
-      <text x="365" y="1363" text-anchor="middle" fill="#0B0E11" font-size="20" font-family="Arial" font-weight="bold">Buy</text>
-
-      <rect x="680" y="1329" width="590" height="52" rx="8" fill="#F6465D" />
-      <text x="975" y="1363" text-anchor="middle" fill="#0B0E11" font-size="20" font-family="Arial" font-weight="bold">Sell</text>
-    `;
-  }
-
-
-  const svgHeight =
-    ANALYSIS_BASE_HEIGHT +
-    (hasOrderBook ? ORDER_BOOK_EXTRA_HEIGHT : 0);
-
-  const footerY = svgHeight - 35;
-
-  return `
-<svg
-  xmlns="http://www.w3.org/2000/svg"
-  width="${WIDTH}"
-  height="${svgHeight}"
-  viewBox="0 0 ${WIDTH} ${svgHeight}"
->
-  <rect
-    width="${WIDTH}"
-    height="${svgHeight}"
-    fill="${palette.bg}"
-  />
-
-  <!-- Fake app tab row -->
-  <text x="60" y="30" fill="#F0F0F0" font-size="17" font-family="Arial" font-weight="bold">Price</text>
-  <rect x="60" y="38" width="38" height="3" fill="#F0B90B" />
-  <text x="130" y="30" fill="#848E9C" font-size="17" font-family="Arial">Info</text>
-  <text x="190" y="30" fill="#848E9C" font-size="17" font-family="Arial">Data</text>
-  <text x="255" y="30" fill="#848E9C" font-size="17" font-family="Arial">Square</text>
-  <text x="335" y="30" fill="#848E9C" font-size="17" font-family="Arial">Trade-X</text>
-  <line x1="0" y1="52" x2="${WIDTH}" y2="52" stroke="#1E2329" stroke-width="1" />
-
-  <!-- Coin row -->
-  ${coinBadgeSvg(titleSymbol, iconDataUri, 78, 100, 30)}
-
-  <text x="122" y="92" fill="#F0F0F0" font-size="30" font-family="Arial" font-weight="bold">
-    ${escapeXml(titleSymbol)}/USDT
-  </text>
-
-  <text x="122" y="120" fill="#848E9C" font-size="18" font-family="Arial">
-    Binance Spot
-  </text>
-
-  <!-- Big price -->
-  <text x="60" y="205" fill="${changeColor}" font-size="56" font-family="Arial" font-weight="bold">
-    ${escapeXml(formatPrice(last.close))}
-  </text>
-
-  <text x="60" y="236" fill="${changeColor}" font-size="22" font-family="Arial" font-weight="bold">
-    ${changeText}
-  </text>
-
-  <rect x="60" y="248" width="92" height="30" rx="6" fill="${changeColor}" opacity="0.15" />
-  <text x="106" y="268" text-anchor="middle" fill="${changeColor}" font-size="16" font-family="Arial" font-weight="bold">
-    ${tagLabel}
-  </text>
-
-  <!-- 24H stats panel -->
-  <text x="950" y="150" fill="#848E9C" font-size="17" font-family="Arial">24H High</text>
-  <text x="1360" y="150" text-anchor="end" fill="#F0F0F0" font-size="17" font-family="Arial" font-weight="bold">${escapeXml(formatPrice(high24h))}</text>
-
-  <text x="950" y="180" fill="#848E9C" font-size="17" font-family="Arial">24H Low</text>
-  <text x="1360" y="180" text-anchor="end" fill="#F0F0F0" font-size="17" font-family="Arial" font-weight="bold">${escapeXml(formatPrice(low24h))}</text>
-
-  <text x="950" y="210" fill="#848E9C" font-size="17" font-family="Arial">24H Vol(${escapeXml(titleSymbol)})</text>
-  <text x="1360" y="210" text-anchor="end" fill="#F0F0F0" font-size="17" font-family="Arial" font-weight="bold">${escapeXml(compactNumber(volAsset24h))}</text>
-
-  <text x="950" y="240" fill="#848E9C" font-size="17" font-family="Arial">24H Vol(USDT)</text>
-  <text x="1360" y="240" text-anchor="end" fill="#F0F0F0" font-size="17" font-family="Arial" font-weight="bold">${escapeXml(compactNumber(volUsdt24h))}</text>
-
-  <!-- Timeframe tabs -->
-  <text x="60" y="300" fill="#848E9C" font-size="17" font-family="Arial">Time</text>
-  <text x="130" y="300" fill="#848E9C" font-size="17" font-family="Arial">15m</text>
-  <text x="190" y="300" fill="#848E9C" font-size="17" font-family="Arial">1h</text>
-  <text x="240" y="300" fill="#F0F0F0" font-size="17" font-family="Arial" font-weight="bold">4h</text>
-  <rect x="235" y="308" width="24" height="3" fill="#F0B90B" />
-  <text x="290" y="300" fill="#848E9C" font-size="17" font-family="Arial">1D</text>
-  <text x="340" y="300" fill="#848E9C" font-size="17" font-family="Arial">More</text>
-
-  <line x1="0" y1="330" x2="${WIDTH}" y2="330" stroke="#1E2329" stroke-width="1" />
-
-  <!-- Watermark -->
-  <text
-    x="${(left + right) / 2}"
-    y="${(top + bottom) / 2}"
-    text-anchor="middle"
-    fill="#F0F0F0"
-    opacity="0.045"
-    font-size="110"
-    font-family="Arial"
-    font-weight="bold"
-  >
-    BINANCE
-  </text>
-
-  <!-- Grid -->
-  ${gridSvg}
-
-  <!-- Candles -->
-  ${candlesSvg}
-
-  <!-- SMA20 -->
-  <path
-    d="${linePath(smaPoints)}"
-    fill="none"
-    stroke="${palette.sma20}"
-    stroke-width="2"
-  />
-
-  <!-- EMA20 -->
-  <path
-    d="${linePath(ema20Points)}"
-    fill="none"
-    stroke="${palette.ema20}"
-    stroke-width="2"
-  />
-
-  <!-- EMA50 -->
-  <path
-    d="${linePath(ema50Points)}"
-    fill="none"
-    stroke="${palette.ema50}"
-    stroke-width="2"
-  />
-
-  <!-- Support -->
-  <line
-    x1="${left}"
-    y1="${supportY}"
-    x2="${right}"
-    y2="${supportY}"
-    stroke="#0ECB81"
-    stroke-width="2"
-    stroke-dasharray="10 8"
-    opacity="0.8"
-  />
-
-  <text
-    x="${left + 10}"
-    y="${supportY - 10}"
-    fill="#0ECB81"
-    font-size="16"
-    font-family="Arial"
-    font-weight="bold"
-  >
-    SUPPORT ${escapeXml(formatPrice(support))}
-  </text>
-
-  <!-- Resistance -->
-  <line
-    x1="${left}"
-    y1="${resistanceY}"
-    x2="${right}"
-    y2="${resistanceY}"
-    stroke="#F6465D"
-    stroke-width="2"
-    stroke-dasharray="10 8"
-    opacity="0.8"
-  />
-
-  <text
-    x="${left + 10}"
-    y="${resistanceY - 10}"
-    fill="#F6465D"
-    font-size="16"
-    font-family="Arial"
-    font-weight="bold"
-  >
-    RESISTANCE ${escapeXml(formatPrice(resistance))}
-  </text>
-
-  <!-- Peak / trough callouts -->
-  ${calloutSvg}
-
-  <!-- Current-price dashed line + boxed label, like the app's live price marker -->
-  <line
-    x1="${x(candles.length - 1)}"
-    y1="${currentPriceY}"
-    x2="${right + 10}"
-    y2="${currentPriceY}"
-    stroke="#5E6673"
-    stroke-width="1"
-    stroke-dasharray="4 4"
-  />
-  <rect
-    x="${right + 10}"
-    y="${currentPriceY - 14}"
-    width="140"
-    height="28"
-    rx="4"
-    fill="${changeColor}"
-  />
-  <text
-    x="${right + 80}"
-    y="${currentPriceY + 5}"
-    text-anchor="middle"
-    fill="#0B0E11"
-    font-size="16"
-    font-family="Arial"
-    font-weight="bold"
-  >
-    ${escapeXml(formatPrice(last.close))}
-  </text>
-
-  <!-- Volume -->
-  <line
-    x1="${left}"
-    y1="${volumeTop}"
-    x2="${right}"
-    y2="${volumeTop}"
-    stroke="#2B3139"
-    stroke-width="1"
-  />
-
-  <text
-    x="${left}"
-    y="${volumeTop - 10}"
-    fill="#848E9C"
-    font-size="15"
-    font-family="Arial"
-  >
-    VOLUME
-  </text>
-
+  ${grid}
+  <line x1="${left}" y1="${y(resistance)}" x2="${right}" y2="${y(resistance)}" stroke="#EA3943" stroke-width="2" stroke-dasharray="10 8" opacity="0.85"/>
+  <text x="${left + 6}" y="${y(resistance) - 12}" fill="#EA3943" font-size="22" font-weight="bold" font-family="Arial">RESISTANCE ${escapeXml(formatPrice(resistance))}</text>
+  <line x1="${left}" y1="${y(support)}" x2="${right}" y2="${y(support)}" stroke="#16C784" stroke-width="2" stroke-dasharray="10 8" opacity="0.85"/>
+  <text x="${left + 6}" y="${y(support) + 34}" fill="#16C784" font-size="22" font-weight="bold" font-family="Arial">SUPPORT ${escapeXml(formatPrice(support))}</text>
+  <g clip-path="url(#plot)">${candlesSvg}
+  <path d="${emaPath(ema20All)}" fill="none" stroke="${theme.ema20}" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="${emaPath(ema50All)}" fill="none" stroke="${theme.ema50}" stroke-width="3.5" stroke-linecap="round"/></g>
+  <circle cx="${x(view.length - 1)}" cy="${y(last.close)}" r="8" fill="${theme.accent}" stroke="#FFFFFF" stroke-width="3"/>
   ${volumeSvg}
-
-  <!-- Time -->
-  ${timeSvg}
-
-  <!-- Legend -->
-  <rect x="90" y="340" width="12" height="12" fill="${palette.sma20}" />
-  <text x="108" y="350" fill="#848E9C" font-size="14" font-family="Arial">SMA20</text>
-
-  <rect x="185" y="340" width="12" height="12" fill="${palette.ema20}" />
-  <text x="203" y="350" fill="#848E9C" font-size="14" font-family="Arial">EMA20</text>
-
-  <rect x="280" y="340" width="12" height="12" fill="${palette.ema50}" />
-  <text x="298" y="350" fill="#848E9C" font-size="14" font-family="Arial">EMA50</text>
-
-  <!-- Indicator tabs (decorative, matches app chrome) -->
-  <line x1="0" y1="945" x2="${WIDTH}" y2="945" stroke="#1E2329" stroke-width="1" />
-  ${indicatorTabsSvg}
-
-  <!-- Period performance row (placeholder dashes, not fabricated numbers) -->
-  <line x1="0" y1="995" x2="${WIDTH}" y2="995" stroke="#1E2329" stroke-width="1" />
-  ${periodLabelsSvg}
-
-  <!-- Order book (real public depth data when available) -->
-  ${orderBookSvg}
-
-  <!-- Footer -->
-  <text
-    x="60"
-    y="${footerY}"
-    fill="#5E6673"
-    font-size="13"
-    font-family="Arial"
-  >
-    Real Binance Spot market data \u2022 4-hour candles \u2022 stats independently computed, not an official Binance screenshot
-  </text>
-
-</svg>
-`;
+  <text x="${left}" y="935" fill="#9AA4B2" font-size="20" font-family="Arial">VOLUME</text>
+  <text x="${left + 150}" y="935" fill="${theme.ema20}" font-size="20" font-family="Arial">— EMA20</text>
+  <text x="${left + 290}" y="935" fill="${theme.ema50}" font-size="20" font-family="Arial">— EMA50</text>
+  <text x="${W - 80}" y="935" text-anchor="end" fill="#9AA4B2" font-size="20" font-family="Arial">Spot market data • 4H candles</text>
+  <text x="${W / 2}" y="990" text-anchor="middle" fill="#6B7280" font-size="19" font-family="Arial">For information only — not financial advice. Do your own research.</text>
+</svg>`;
 }
-
 
 function createCoinCardSvg(symbol, candles, iconDataUri, variantIndex) {
   const asset = symbol.replace("USDT", "");

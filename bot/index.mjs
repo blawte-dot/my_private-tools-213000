@@ -1338,12 +1338,13 @@ function pickMemeImagePrompt(asset, history) {
   return style(asset);
 }
 
+// Every analysis carries an image (owner request 2026-12-16);
+// no text-only analyses.
 const ANALYSIS_MEDIA_TYPES = [
-  { key: "no_image", weight: 55 },
-  { key: "chart_only", weight: 15 },
-  { key: "chart_plus_coin", weight: 12 },
-  { key: "coin_only", weight: 8 },
-  { key: "ai_image", weight: 10 }
+  { key: "chart_only", weight: 40 },
+  { key: "chart_plus_coin", weight: 30 },
+  { key: "coin_only", weight: 15 },
+  { key: "ai_image", weight: 15 }
 ];
 
 /*
@@ -2220,8 +2221,8 @@ async function main() {
 
       title = deep.title;
       text = deep.body;
-      image = null;
-      media = "no_image";
+      image = createAnalysisChart(coin.symbol, pastAnalysisCount);
+      media = "chart_only";
       hashtags = "some";
     } else {
       angle = pastAnalysisCount % 6;
@@ -2311,7 +2312,7 @@ async function main() {
           image = memeResult.path;
         }
       }
-      /* media === "no_image" -> image stays null (text-only) */
+      /* every media choice above produces at least one image */
     }
 
     /*
@@ -2568,7 +2569,7 @@ Source: ${sourceDomain}
           image = createMarketSnapshotImage(coins);
         } else if (subtype === "poll") {
           text = pollPost(coins);
-          image = null;
+          image = createMarketSnapshotImage(coins);
         } else if (subtype === "education") {
           const topics = ["candlesticks", "breakout", "rsi"];
           const topic = topics[pastNewsFailures % topics.length];
@@ -2627,7 +2628,7 @@ Source: ${sourceDomain}
 
         title = report.title;
         text = report.body;
-        image = null;
+        image = createMarketSnapshotImage(coins);
       } else {
         const topics = [
           "candlesticks",
@@ -2696,10 +2697,10 @@ Source: ${sourceDomain}
       image = createAnalysisChart(coin.symbol);
     } else if (subtype === "poll") {
       text = pollPost(coins);
-      image = null;
+      image = createMarketSnapshotImage(coins);
     } else {
       text = ecosystemPost();
-      image = null;
+      image = createMarketSnapshotImage(coins);
     }
   }
 
