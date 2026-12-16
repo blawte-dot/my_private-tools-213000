@@ -233,10 +233,14 @@ function createAnalysisSvg(symbol, candles, iconDataUri, orderBook, paletteIndex
     { bg1: "#0D1026", bg2: "#1C2150", accent: "#818CF8", ema20: "#F0B90B", ema50: "#34D399" },
     { bg1: "#160B14", bg2: "#2B1230", accent: "#E879F9", ema20: "#2DD4BF", ema50: "#FB923C" }
   ];
-  const theme = THEMES[(paletteIndex || 0) % THEMES.length];
+  const seed = paletteIndex || 0;
+  const theme = THEMES[seed % THEMES.length];
+  // 4 layouts x 6 themes, offset so consecutive posts differ in
+  // both shape and colour (owner: images must not look alike).
+  const layout = Math.floor(seed / 1) % 4;
   const W = 1400, H = 1050;
   const asset = symbol.replace(/USDT$/, "");
-  const view = candles.slice(-56);
+  const view = candles.slice(-[56, 44, 64, 72][layout]);
   const closes = candles.map(c => c.close);
   const ema20All = ema(closes, 20), ema50All = ema(closes, 50);
   const offset = candles.length - view.length;
@@ -260,7 +264,10 @@ function createAnalysisSvg(symbol, candles, iconDataUri, orderBook, paletteIndex
   const support = Math.min(...recent.map(c => c.low));
   const resistance = Math.max(...recent.map(c => c.high));
 
-  const left = 70, right = 1210, top = 330, bottom = 800;
+  const left = 70;
+  const right = layout === 2 ? 980 : 1210;
+  const top = layout === 3 ? 250 : layout === 1 ? 300 : 330;
+  const bottom = layout === 1 ? 720 : layout === 3 ? 820 : 800;
   const highs = view.map(c => c.high), lows = view.map(c => c.low);
   const maxPrice = Math.max(...highs) * 1.01;
   const minPrice = Math.min(...lows) * 0.99;
@@ -272,8 +279,8 @@ function createAnalysisSvg(symbol, candles, iconDataUri, orderBook, paletteIndex
   for (let i = 0; i <= 4; i++) {
     const price = maxPrice - ((maxPrice - minPrice) * i) / 4;
     const yy = y(price);
-    grid += `<line x1="${left}" y1="${yy}" x2="${right}" y2="${yy}" stroke="#FFFFFF" stroke-opacity="0.07"/>
-      <text x="${right + 18}" y="${yy + 6}" fill="#9AA4B2" font-size="21" font-family="Arial">${escapeXml(formatPrice(price))}</text>`;
+    grid += `<line x1="${left}" y1="${yy}" x2="${right}" y2="${yy}" stroke="#FFFFFF" stroke-opacity="0.07"/>` +
+      (layout === 2 ? "" : `<text x="${right + 18}" y="${yy + 6}" fill="#9AA4B2" font-size="21" font-family="Arial">${escapeXml(formatPrice(price))}</text>`);
   }
   const maxVol = Math.max(...view.map(c => c.volume));
   view.forEach((c, i) => {
@@ -283,19 +290,29 @@ function createAnalysisSvg(symbol, candles, iconDataUri, orderBook, paletteIndex
     const bodyH = Math.max(3, Math.abs(y(c.close) - y(c.open)));
     candlesSvg += `<line x1="${cx}" y1="${y(c.high)}" x2="${cx}" y2="${y(c.low)}" stroke="${color}" stroke-width="2.5"/>
       <rect x="${cx - cw / 2}" y="${bodyTop}" width="${cw}" height="${bodyH}" rx="2" fill="${color}"/>`;
+    const volBase = layout === 1 ? 815 : 895;
     const vh = (c.volume / maxVol) * 70;
-    volumeSvg += `<rect x="${cx - cw / 2}" y="${895 - vh}" width="${cw}" height="${vh}" rx="2" fill="${color}" opacity="0.5"/>`;
+    volumeSvg += `<rect x="${cx - cw / 2}" y="${volBase - vh}" width="${cw}" height="${vh}" rx="2" fill="${color}" opacity="0.5"/>`;
   });
   const emaPath = arr => linePath(arr.slice(offset).map((v, i) => v === null ? null : { x: x(i), y: y(v) }));
 
-  const chip = (cx, label, value, color = "#FFFFFF") => `
-    <rect x="${cx}" y="205" width="300" height="86" rx="18" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.12"/>
-    <text x="${cx + 26}" y="240" fill="#9AA4B2" font-size="20" font-family="Arial">${label}</text>
-    <text x="${cx + 26}" y="275" fill="${color}" font-size="30" font-weight="bold" font-family="Arial">${value}</text>`;
+  const chip = (cx, cy, w, label, value, color = "#FFFFFF") => `
+    <rect x="${cx}" y="${cy}" width="${w}" height="86" rx="18" fill="#FFFFFF" fill-opacity="0.06" stroke="#FFFFFF" stroke-opacity="0.12"/>
+    <text x="${cx + 26}" y="${cy + 35}" fill="#9AA4B2" font-size="20" font-family="Arial">${label}</text>
+    <text x="${cx + 26}" y="${cy + 70}" fill="${color}" font-size="30" font-weight="bold" font-family="Arial">${value}</text>`;
+  const stats = [
+    ["24H HIGH", escapeXml(formatPrice(high24)), "#FFFFFF"],
+    ["24H LOW", escapeXml(formatPrice(low24)), "#FFFFFF"],
+    ["RSI (14)", rsi.toFixed(0), rsi >= 70 ? "#EA3943" : rsi <= 30 ? "#16C784" : "#FFFFFF"],
+    ["TREND", last.close >= (ema50All[ema50All.length - 1] || last.close) ? "Above EMA50" : "Below EMA50", theme.accent]
+  ];
+  const chipsSvg = layout === 3 ? "" :
+    layout === 2 ? stats.map((st, i) => chip(1030, 330 + i * 118, 300, ...st)).join("") :
+    stats.map((st, i) => chip(70 + i * 325, layout === 1 ? 855 : 205, 300, ...st)).join("");
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
   <defs>
-    <clipPath id="plot"><rect x="60" y="320" width="1170" height="490"/></clipPath>
+    <clipPath id="plot"><rect x="${left - 10}" y="${top - 10}" width="${right - left + 20}" height="${bottom - top + 20}"/></clipPath>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="${theme.bg2}"/><stop offset="1" stop-color="${theme.bg1}"/>
     </linearGradient>
@@ -312,10 +329,7 @@ function createAnalysisSvg(symbol, candles, iconDataUri, orderBook, paletteIndex
   <rect x="${W - 300}" y="130" width="220" height="44" rx="22" fill="${changeColor}" fill-opacity="0.18"/>
   <text x="${W - 190}" y="161" text-anchor="middle" fill="${changeColor}" font-size="26" font-weight="bold" font-family="Arial">${up ? "▲" : "▼"} ${Math.abs(change24).toFixed(2)}% 24H</text>
 
-  ${chip(70, "24H HIGH", escapeXml(formatPrice(high24)))}
-  ${chip(395, "24H LOW", escapeXml(formatPrice(low24)))}
-  ${chip(720, "RSI (14)", rsi.toFixed(0), rsi >= 70 ? "#EA3943" : rsi <= 30 ? "#16C784" : "#FFFFFF")}
-  ${chip(1045, "TREND", last.close >= (ema50All[ema50All.length - 1] || last.close) ? "Above EMA50" : "Below EMA50", theme.accent)}
+  ${chipsSvg}
 
   ${grid}
   <line x1="${left}" y1="${y(resistance)}" x2="${right}" y2="${y(resistance)}" stroke="#EA3943" stroke-width="2" stroke-dasharray="10 8" opacity="0.85"/>
@@ -327,10 +341,10 @@ function createAnalysisSvg(symbol, candles, iconDataUri, orderBook, paletteIndex
   <path d="${emaPath(ema50All)}" fill="none" stroke="${theme.ema50}" stroke-width="3.5" stroke-linecap="round"/></g>
   <circle cx="${x(view.length - 1)}" cy="${y(last.close)}" r="8" fill="${theme.accent}" stroke="#FFFFFF" stroke-width="3"/>
   ${volumeSvg}
-  <text x="${left}" y="935" fill="#9AA4B2" font-size="20" font-family="Arial">VOLUME</text>
-  <text x="${left + 150}" y="935" fill="${theme.ema20}" font-size="20" font-family="Arial">— EMA20</text>
-  <text x="${left + 290}" y="935" fill="${theme.ema50}" font-size="20" font-family="Arial">— EMA50</text>
-  <text x="${W - 80}" y="935" text-anchor="end" fill="#9AA4B2" font-size="20" font-family="Arial">Spot market data • 4H candles</text>
+  <text x="${left}" y="${layout === 1 ? 840 : 935}" fill="#9AA4B2" font-size="20" font-family="Arial">VOLUME</text>
+  <text x="${left + 150}" y="${layout === 1 ? 840 : 935}" fill="${theme.ema20}" font-size="20" font-family="Arial">— EMA20</text>
+  <text x="${left + 290}" y="${layout === 1 ? 840 : 935}" fill="${theme.ema50}" font-size="20" font-family="Arial">— EMA50</text>
+  <text x="${W - 80}" y="${layout === 1 ? 840 : 935}" text-anchor="end" fill="#9AA4B2" font-size="20" font-family="Arial">Spot market data • 4H candles</text>
   <text x="${W / 2}" y="990" text-anchor="middle" fill="#6B7280" font-size="19" font-family="Arial">For information only — not financial advice. Do your own research.</text>
 </svg>`;
 }

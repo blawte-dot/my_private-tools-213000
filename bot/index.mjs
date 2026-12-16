@@ -2263,7 +2263,7 @@ async function main() {
       media = selectAnalysisMedia(history);
 
       if (media === "chart_only") {
-        image = createAnalysisChart(coin.symbol, angle);
+        image = createAnalysisChart(coin.symbol, pastAnalysisCount);
       } else if (media === "coin_only") {
         image = createCoinCardImage(coin.symbol, pastAnalysisCount);
 
@@ -2280,11 +2280,11 @@ async function main() {
           aiImageFailureReason =
             `coin_only: no public icon found for ${coin.asset}`;
           media = "chart_only";
-          image = createAnalysisChart(coin.symbol, angle);
+          image = createAnalysisChart(coin.symbol, pastAnalysisCount);
         }
       } else if (media === "chart_plus_coin") {
         image = [
-          createAnalysisChart(coin.symbol, angle),
+          createAnalysisChart(coin.symbol, pastAnalysisCount),
           createCoinCardImage(coin.symbol, pastAnalysisCount)
         ];
       } else if (media === "ai_image") {
@@ -2307,7 +2307,7 @@ async function main() {
            */
           aiImageFailureReason = memeResult.reason;
           media = "chart_only";
-          image = createAnalysisChart(coin.symbol, angle);
+          image = createAnalysisChart(coin.symbol, pastAnalysisCount);
         } else {
           image = memeResult.path;
         }
@@ -2368,10 +2368,10 @@ async function main() {
       );
 
       if (media === "chart_only") {
-        image = createAnalysisChart(coin.symbol, altAngle);
+        image = createAnalysisChart(coin.symbol, pastAnalysisCount + 1);
       } else if (media === "chart_plus_coin") {
         image = [
-          createAnalysisChart(coin.symbol, altAngle),
+          createAnalysisChart(coin.symbol, pastAnalysisCount + 1),
           createCoinCardImage(coin.symbol, pastAnalysisCount)
         ];
       }
